@@ -1,0 +1,10 @@
+{
+  "appId": "app.yugor.desk",
+  "appName": "Yugor Desk",
+  "webDir": "www",
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#86ded0"
+    }
+  }
+}
