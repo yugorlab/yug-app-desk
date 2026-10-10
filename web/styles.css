@@ -223,3 +223,16 @@ body {background:var(--bg)}
 .notification-panel .panel-head{margin-bottom:5px}
 .notification-panel .hint{margin-top:7px}
 @media(max-width:600px){.notification-panel .notification-actions .btn{flex:1 1 135px}}
+
+/* Mobile browser fallback for devices exposing nonzero viewport safe-area insets.
+   Native Android uses Capacitor adjustMarginsForEdgeToEdge: auto, so webview
+   insets resolve to zero when Capacitor already applies margins. */
+@media (max-width:760px) {
+  .topbar {
+    height: calc(63px + env(safe-area-inset-top, 0px));
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+  .page {
+    padding-bottom: calc(105px + env(safe-area-inset-bottom, 0px));
+  }
+}

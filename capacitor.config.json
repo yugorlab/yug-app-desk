@@ -6,5 +6,8 @@
     "LocalNotifications": {
       "iconColor": "#86ded0"
     }
+  },
+  "android": {
+    "adjustMarginsForEdgeToEdge": "auto"
   }
 }
