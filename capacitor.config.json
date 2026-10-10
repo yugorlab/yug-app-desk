@@ -4,7 +4,7 @@
   "webDir": "www",
   "plugins": {
     "LocalNotifications": {
-      "iconColor": "#86ded0"
+      "smallIcon": "ic_stat_yugor"
     }
   },
   "android": {

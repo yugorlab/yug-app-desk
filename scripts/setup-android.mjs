@@ -24,4 +24,4 @@ for (const folder of await readdir(source, { withFileTypes: true })) {
     recursive: true, force: true,
   });
 }
-console.log('Android permissions and Yugor Desk launcher icons configured.');
+console.log('Android permissions, launcher icons and notification icons configured.');

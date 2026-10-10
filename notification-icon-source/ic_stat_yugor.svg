@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+<!-- White silhouette with no background, intended as Android small notification icon -->
+<path d="m46 47 48 70 48-70h-20L94 90 66 47z" fill="#fff"/>
+<path d="m94 117-17 27h21l11-18" fill="#fff"/>
+<path d="M142 113l6 17 17 6-17 6-6 17-6-17-17-6 17-6z" fill="#fff"/>
+</svg>
