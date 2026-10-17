@@ -1,0 +1,95 @@
+name: Build Yugor Desk SIGNED update APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-release:
+    name: Android signed release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK tools
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android 35 SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Generate Android project and sync web app
+        run: npm run android:init
+
+      - name: Calculate increasing version code
+        shell: bash
+        run: |
+          echo "YUGOR_VERSION_CODE=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "YUGOR_VERSION_NAME=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+
+      - name: Restore signing key and prepare Gradle
+        shell: bash
+        env:
+          YUGOR_KEYSTORE_B64: ${{ secrets.YUGOR_SIGNING_KEYSTORE_B64 }}
+          YUGOR_KEYSTORE_PATH: ${{ runner.temp }}/yugor-signing/release.jks
+          YUGOR_STORE_PASSWORD: ${{ secrets.YUGOR_SIGNING_STORE_PASSWORD }}
+          YUGOR_KEY_ALIAS: ${{ secrets.YUGOR_SIGNING_KEY_ALIAS }}
+          YUGOR_KEY_PASSWORD: ${{ secrets.YUGOR_SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in YUGOR_KEYSTORE_B64 YUGOR_STORE_PASSWORD YUGOR_KEY_ALIAS YUGOR_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing signing secret: $name"
+              exit 1
+            fi
+          done
+          umask 077
+          mkdir -p "$(dirname "$YUGOR_KEYSTORE_PATH")"
+          printf '%s' "$YUGOR_KEYSTORE_B64" | base64 --decode > "$YUGOR_KEYSTORE_PATH"
+          test -s "$YUGOR_KEYSTORE_PATH"
+          node scripts/configure-release.mjs
+
+      - name: Build signed release APK
+        env:
+          YUGOR_KEYSTORE_PATH: ${{ runner.temp }}/yugor-signing/release.jks
+          YUGOR_STORE_PASSWORD: ${{ secrets.YUGOR_SIGNING_STORE_PASSWORD }}
+          YUGOR_KEY_ALIAS: ${{ secrets.YUGOR_SIGNING_KEY_ALIAS }}
+          YUGOR_KEY_PASSWORD: ${{ secrets.YUGOR_SIGNING_KEY_PASSWORD }}
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Verify signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+
+      - name: Upload update APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yugor-Desk-v0.5.3-SIGNED-update-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
