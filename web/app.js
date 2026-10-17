@@ -3,7 +3,10 @@
   'use strict';
   const KEY = 'yugor-desk-data-v1';
   const DB_NAME = 'YugorDesk';
-  const CATEGORIES = {translation:'Translation',help:'Assistance',other:'Other'};
+  const BUILTIN_CATEGORIES = Object.freeze({translation:'Translation',help:'Assistance',other:'Other'});
+  const categoryEntries = () => [...Object.entries(BUILTIN_CATEGORIES), ...(data.categories || []).map(c => [c.id,c.name])];
+  const categoryLabel = id => categoryEntries().find(([key]) => key===id)?.[1] || BUILTIN_CATEGORIES.other;
+  const validCategory = id => categoryEntries().some(([key])=>key===id);
   const PAGE_NAMES = {home:'Overview',planner:'Planner',journal:'Journal',reports:'Reports',projects:'Projects','project-detail':'Project',profile:'Profile & settings'};
   const COLORS = ['mint','lavender','peach','sky'];
   const TEMPLATES = {
@@ -32,7 +35,7 @@
     catch {return null;}
   };
   const byDate = (a,b) => String(b.date||b.createdAt||'').localeCompare(String(a.date||a.createdAt||'')) || String(b.createdAt||'').localeCompare(String(a.createdAt||''));
-  const defaults = () => ({version:2,profile:{name:'Yugor / Erik',role:'Russian volunteer, translator'},projects:[
+  const defaults = () => ({version:3,categories:[],profile:{name:'Yugor / Erik',role:'Russian volunteer, translator'},projects:[
     {id:'kyodo',name:'Kyodo · RU',color:'mint'},
     {id:'dottore',name:'Dottore Archive',color:'lavender'},
     {id:'personal',name:'Personal',color:'peach'}
@@ -66,16 +69,24 @@
     if(!validShape(value)) throw new Error('Invalid backup format');
     const str = (x,max=20000) => String(x??'').slice(0,max);
     value=translateLegacyDefaults(JSON.parse(JSON.stringify(value)));
-    return {version:2,settings:{notificationsEnabled:!!value.settings?.notificationsEnabled},
+    const customCategories=[];
+    for (const c of (Array.isArray(value.categories)?value.categories:[]).slice(0,100)) {
+      if(!c || typeof c!=='object') continue;
+      const id=str(c.id,120),name=str(c.name,60).trim();
+      if(!/^cat-[a-zA-Z0-9-]{5,120}$/.test(id) || !name || customCategories.some(x=>x.id===id) || Object.values(BUILTIN_CATEGORIES).some(n=>n.toLowerCase()===name.toLowerCase()) || customCategories.some(x=>x.name.toLowerCase()===name.toLowerCase()))continue;
+      customCategories.push({id,name});
+    }
+    const allowed = new Set([...Object.keys(BUILTIN_CATEGORIES), ...customCategories.map(c=>c.id)]);
+    return {version:3,categories:customCategories,settings:{notificationsEnabled:!!value.settings?.notificationsEnabled},
       profile:{name:str(value.profile.name,120),role:str(value.profile.role,220)},
       projects:value.projects.slice(0,500).map(p=>({id:str(p.id,120)||makeId(),name:str(p.name,100)||'Untitled',color:COLORS.includes(p.color)?p.color:'mint'})),
-      entries:value.entries.slice(0,25000).filter(e=>e&&['task','note'].includes(e.kind)).map(e=>({id:str(e.id,120)||makeId(),kind:e.kind,title:str(e.title,240),description:str(e.description,40000),body:str(e.body,100000),date:/^\d{4}-\d\d-\d\d$/.test(str(e.date))?str(e.date):localDate(),category:Object.hasOwn(CATEGORIES,e.category)?e.category:'other',projectId:str(e.projectId,120),template:str(e.template,40),sourcePlanId:str(e.sourcePlanId,120),links:Array.isArray(e.links)?e.links.slice(0,80).map(l=>({label:str(l.label,300),url:str(l.url,2000)})):[],createdAt:str(e.createdAt,100),updatedAt:str(e.updatedAt,100)})),
+      entries:value.entries.slice(0,25000).filter(e=>e&&['task','note'].includes(e.kind)).map(e=>({id:str(e.id,120)||makeId(),kind:e.kind,title:str(e.title,240),description:str(e.description,40000),body:str(e.body,100000),date:/^\d{4}-\d\d-\d\d$/.test(str(e.date))?str(e.date):localDate(),category:allowed.has(e.category)?e.category:'other',projectId:str(e.projectId,120),template:str(e.template,40),sourcePlanId:str(e.sourcePlanId,120),links:Array.isArray(e.links)?e.links.slice(0,80).map(l=>({label:str(l.label,300),url:str(l.url,2000)})):[],createdAt:str(e.createdAt,100),updatedAt:str(e.updatedAt,100)})),
       reports:value.reports.slice(0,10000).map(r=>({id:str(r.id,120)||makeId(),title:str(r.title,240),body:str(r.body,500000),date:str(r.date,100),createdAt:str(r.createdAt,100)})),
       plans:(Array.isArray(value.plans)?value.plans:[]).slice(0,20000).filter(x=>x&&typeof x==='object').map(t=>({
         id:str(t.id,120)||makeId(),title:str(t.title,240),due:/^\d{4}-\d\d-\d\d$/.test(str(t.due))?str(t.due):localDate(),dueTime:/^([01]\d|2[0-3]):[0-5]\d$/.test(str(t.dueTime))?str(t.dueTime):'09:00',reminder:['none','0','10','30','60','1440'].includes(str(t.reminder))?str(t.reminder):'none',
         description:str(t.description,40000),projectId:str(t.projectId,120),priority:['low','normal','high'].includes(t.priority)?t.priority:'normal',
         done:!!t.done,completedAt:str(t.completedAt,100),logOnComplete:!!t.logOnComplete,
-        category:Object.hasOwn(CATEGORIES,t.category)?t.category:'other',linkUrl:str(t.linkUrl,2000),linkLabel:str(t.linkLabel,300),
+        category:allowed.has(t.category)?t.category:'other',linkUrl:str(t.linkUrl,2000),linkLabel:str(t.linkLabel,300),
         linkedEntryId:str(t.linkedEntryId,120),createdAt:str(t.createdAt,100),updatedAt:str(t.updatedAt,100)}))};
   };
   async function load() {
@@ -130,6 +141,49 @@
     select.innerHTML=(all?'<option value="all">All projects</option>':'<option value="">No project</option>') + data.projects.map(p=>`<option value="${h(p.id)}">${h(p.name)}</option>`).join('');
     if([...select.options].some(o=>o.value===current))select.value=current;
   }
+  function fillCategorySelect(selector,all=false) {
+    const el=$(selector), chosen=el.value;
+    el.innerHTML=(all?'<option value="all">All categories</option>':'') + categoryEntries().map(([id,name])=>`<option value="${h(id)}">${h(name)}</option>`).join('');
+    if([...el.options].some(o=>o.value===chosen))el.value=chosen;
+  }
+  function renderCategories() {
+    const list=$('#category-settings-list');if(!list)return;
+    list.innerHTML=categoryEntries().map(([id,name])=>{
+      const used=data.entries.filter(e=>e.kind==='task'&&e.category===id).length + data.plans.filter(p=>p.logOnComplete&&p.category===id).length;
+      const builtIn=Object.hasOwn(BUILTIN_CATEGORIES,id);
+      return `<div class="category-row"><div class="category-row-text"><span class="category-name">${h(name)}</span><span class="muted small">${builtIn?'Default category':'Custom category'} · ${used} ${used===1?'linked item':'linked items'}</span></div>${builtIn?'<span class="category-fixed">Default</span>':`<button type="button" class="quiet-link" data-edit-category="${h(id)}" aria-label="Rename ${h(name)}">${icon('pen')} Edit</button><button type="button" class="icon-button category-delete" data-delete-category="${h(id)}" aria-label="Delete ${h(name)}">${icon('trash')}</button>`}</div>`;
+    }).join('');
+    $('#category-count').textContent=String(categoryEntries().length);
+  }
+  function openCategory(id='') {
+    const c=(data.categories||[]).find(x=>x.id===id);
+    $('#category-id').value=c?.id||'';
+    $('#category-name').value=c?.name||'';
+    $('#category-dialog-heading').textContent=c?'Rename category':'New category';
+    showDialog('#category-dialog');
+    $('#category-name').focus();
+  }
+  function saveCategory(event) {
+    event.preventDefault();
+    const id=$('#category-id').value,name=$('#category-name').value.trim();
+    if(!name)return;
+    if(categoryEntries().some(([key,label])=>key!==id&&label.toLowerCase()===name.toLowerCase())){toast('A category with this name already exists');return;}
+    const existing=data.categories.find(c=>c.id===id);
+    if(existing)existing.name=name;
+    else {
+      if(data.categories.length>=100){toast('Maximum of 100 custom categories');return;}
+      data.categories.push({id:`cat-${makeId().replace(/[^a-zA-Z0-9-]/g,'').slice(0,90)}`,name});
+    }
+    $('#category-dialog').close();persist(existing?'Category renamed':'Category added');
+  }
+  function deleteCategory(id) {
+    const cat=data.categories.find(c=>c.id===id);if(!cat)return;
+    if(!confirm(`Delete category “${cat.name}”? Any linked journal and planned work will move to Other. Existing saved report snapshots will not change.`))return;
+    data.entries.forEach(e=>{if(e.category===id)e.category='other';});
+    data.plans.forEach(p=>{if(p.category===id)p.category='other';});
+    data.categories=data.categories.filter(c=>c.id!==id);
+    persist('Category removed; related work moved to Other');
+  }
   function renderProfile() {
     const name=String(data.profile.name || 'Your profile').trim();
     const role=String(data.profile.role || 'Personal workspace').trim();
@@ -140,7 +194,8 @@
     $('#profile-display-role').textContent=role;
   }
   function renderAll() {
-    renderProfile();
+    renderProfile();renderCategories();
+    fillCategorySelect('#journal-category',true);fillCategorySelect('#task-category');fillCategorySelect('#plan-category');
     fillProjectSelect('#journal-project',true);fillProjectSelect('#report-project',true);fillProjectSelect('#task-project');fillProjectSelect('#note-project');fillProjectSelect('#plan-project');fillProjectSelect('#plan-project-filter',true);
     renderHome();renderJournal();renderReport();renderSaved();renderProjects();renderPlanner();renderProjectDetail();
   }
@@ -298,7 +353,7 @@
     const list=data.entries.filter(e=>e.kind===journalType && (project==='all'||e.projectId===project) && (journalType==='note'||cat==='all'||e.category===cat) && (!search||[e.title,e.description,e.body,projectName(e.projectId),...(e.links||[]).flatMap(l=>[l.label,l.url])].join(' ').toLocaleLowerCase('en-US').includes(search))).sort(byDate);
     $('#journal-entries').innerHTML=list.length?list.map(e=>{
       const links=e.kind==='task'?(e.links||[]).map(l=>{const url=safeUrl(l.url);return url?`<a class="entry-link" href="${h(url)}" target="_blank" rel="noopener noreferrer" title="${h(url)}">${icon('link')}${h(l.label||new URL(url).hostname)}</a>`:'';}).join(''):'';
-      return `<article class="entry-card"><span class="entry-symbol ${e.kind==='note'?'note':''}">${icon(e.kind==='task'?'check':'pen')}</span><div class="entry-body"><h3 class="entry-title">${h(e.title)}</h3><div class="entry-meta"><span>${h(prettyDate(e.date))}</span><span class="meta-pill">${h(projectName(e.projectId))}</span>${e.kind==='task'?`<span class="meta-pill">${h(CATEGORIES[e.category])}</span>`:''}</div>${e.kind==='note'?(e.body?`<div class="entry-desc md-content">${md(e.body)}</div>`:''):(e.description?`<div class="entry-desc md-content">${md(e.description)}</div>`:'')}${links?`<div class="entry-links">${links}</div>`:''}</div><button class="entry-edit" data-edit-${e.kind}="${h(e.id)}" aria-label="Edit entry ${h(e.title)}">${icon('pen')}</button></article>`;
+      return `<article class="entry-card"><span class="entry-symbol ${e.kind==='note'?'note':''}">${icon(e.kind==='task'?'check':'pen')}</span><div class="entry-body"><h3 class="entry-title">${h(e.title)}</h3><div class="entry-meta"><span>${h(prettyDate(e.date))}</span><span class="meta-pill">${h(projectName(e.projectId))}</span>${e.kind==='task'?`<span class="meta-pill">${h(categoryLabel(e.category))}</span>`:''}</div>${e.kind==='note'?(e.body?`<div class="entry-desc md-content">${md(e.body)}</div>`:''):(e.description?`<div class="entry-desc md-content">${md(e.description)}</div>`:'')}${links?`<div class="entry-links">${links}</div>`:''}</div><button class="entry-edit" data-edit-${e.kind}="${h(e.id)}" aria-label="Edit entry ${h(e.title)}">${icon('pen')}</button></article>`;
     }).join(''):emptyHtml('No entries found',search||project!=='all'||cat!=='all'?'Try changing the filters or search terms.':(journalType==='task'?'Log a completed task, with its date, project, and links.':'Start a blank note or choose a template.'),search?null:journalType==='task'?'new-task':'new-note');
   }
   function renderProjects() {
@@ -344,7 +399,7 @@
       if(items.length)content.push(items.map(e=>{
         const links=e.kind==='task'?(e.links||[]).map(l=>safeUrl(l.url)?`<a class="entry-link" href="${h(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${icon('link')}${h(l.label||l.url)}</a>`:'').join(''):'';
         const preview=e.kind==='note'?e.body:e.description;
-        return `<article class="project-entry"><div class="entry-symbol ${e.kind==='note'?'note':''}">${icon(e.kind==='task'?'check':'pen')}</div><div class="project-entry-main"><h3>${h(e.title)}</h3><div class="entry-meta"><span>${h(prettyDate(e.date))}</span>${e.kind==='task'?`<span class="meta-pill">${h(CATEGORIES[e.category]||'Other')}</span>`:''}</div>${preview?`<div class="project-entry-preview md-content">${md(preview)}</div>`:''}${links?`<div class="entry-links">${links}</div>`:''}</div><button type="button" class="entry-edit" data-edit-${e.kind}="${h(e.id)}" aria-label="Edit ${e.kind==='task'?'completed work':'note'}: ${h(e.title)}">${icon('pen')}</button></article>`;
+        return `<article class="project-entry"><div class="entry-symbol ${e.kind==='note'?'note':''}">${icon(e.kind==='task'?'check':'pen')}</div><div class="project-entry-main"><h3>${h(e.title)}</h3><div class="entry-meta"><span>${h(prettyDate(e.date))}</span>${e.kind==='task'?`<span class="meta-pill">${h(categoryLabel(e.category))}</span>`:''}</div>${preview?`<div class="project-entry-preview md-content">${md(preview)}</div>`:''}${links?`<div class="entry-links">${links}</div>`:''}</div><button type="button" class="entry-edit" data-edit-${e.kind}="${h(e.id)}" aria-label="Edit ${e.kind==='task'?'completed work':'note'}: ${h(e.title)}">${icon('pen')}</button></article>`;
       }).join(''));
       else if(projectTab===tab)content.push(emptyHtml(kind==='task'?'No completed work yet':'No notes yet',kind==='task'?'Log a finished task to keep your project history.':'Create a note or choose a template.'));
       else content.push(`<p class="project-group-empty">No ${kind==='task'?'completed work':'notes'} yet.</p>`);
@@ -362,7 +417,7 @@
     const lines=['# Activity report','',`**Name:** ${data.profile.name}`,`**Role:** ${data.profile.role}`,`**Reporting period:** ${prettyDate(r.from)} — ${prettyDate(r.to)}`];
     if(r.project!=='all')lines.push(`**Project:** ${projectName(r.project)}`);
     lines.push('');if(r.intro)lines.push(r.intro,'');lines.push('## Completed tasks','');
-    for(const [key,label] of Object.entries(CATEGORIES)){
+    for(const [key,label] of categoryEntries()){
       const entries=r.entries.filter(e=>e.category===key);
       if(!entries.length)continue;
       lines.push(`### ${label}`,'');
@@ -382,7 +437,7 @@
     let html=`<div class="doc-label">WORK REPORT</div><h3>Activity report</h3><div class="doc-meta"><div><b>Name:</b> ${h(data.profile.name)}</div><div><b>Role:</b> ${h(data.profile.role)}</div><div><b>Reporting period:</b> ${h(prettyDate(r.from))} — ${h(prettyDate(r.to))}</div>${r.project!=='all'?`<div><b>Project:</b> ${h(projectName(r.project))}</div>`:''}</div>`;
     if(r.intro)html+=`<section class="doc-section"><div class="md-content">${md(r.intro)}</div></section>`;
     html+='<section class="doc-section"><h4>Completed tasks</h4></section>';
-    for(const [key,label] of Object.entries(CATEGORIES)) {
+    for(const [key,label] of categoryEntries()) {
       const entries=r.entries.filter(e=>e.category===key);if(!entries.length)continue;
       html+=`<section class="doc-section"><h4>${h(label)}</h4><ul>`;
       for(const entry of entries) {
@@ -414,7 +469,7 @@
   function openTask(id=null,projectId=null) {
     $('#task-form').reset();$('#task-links').innerHTML='';const e=data.entries.find(e=>e.id===id&&e.kind==='task');
     $('#task-modal-title').textContent=e?'Edit completed task':'New completed task';$('#task-id').value=e?.id||'';
-    $('#task-title').value=e?.title||'';$('#task-date').value=e?.date||localDate();$('#task-category').value=e?.category||'translation';
+    $('#task-title').value=e?.title||'';$('#task-date').value=e?.date||localDate();$('#task-category').value=validCategory(e?.category)?e.category:'translation';
     $('#task-project').value=e?.projectId??projectId??'kyodo';$('#task-description').value=e?.description||'';$('#delete-task').hidden=!e;
     (e?.links||[]).forEach(l=>addLinkRow(l.label,l.url));showDialog('#task-dialog');
   }
@@ -426,7 +481,7 @@
       const url=safeUrl(raw);if(!url){toast('Please enter a valid http:// or https:// URL.');row.querySelector('.link-url').focus();return;}
       links.push({label,url});
     }
-    const e={id:old?.id||makeId(),kind:'task',title:$('#task-title').value.trim(),description:$('#task-description').value.trim(),date:$('#task-date').value,category:$('#task-category').value,projectId:$('#task-project').value,links,body:'',template:'',createdAt:old?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),sourcePlanId:old?.sourcePlanId||''};
+    const e={id:old?.id||makeId(),kind:'task',title:$('#task-title').value.trim(),description:$('#task-description').value.trim(),date:$('#task-date').value,category:validCategory($('#task-category').value)?$('#task-category').value:'other',projectId:$('#task-project').value,links,body:'',template:'',createdAt:old?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),sourcePlanId:old?.sourcePlanId||''};
     if(!e.title)return;if(old)Object.assign(old,e);else data.entries.push(e);
     $('#task-dialog').close();persist(old?'Task updated':'Work added to journal');
   }
@@ -532,7 +587,7 @@
     $('#plan-priority').value=t?.priority||'normal';$('#plan-project').value=t?.projectId||projectId||'';
     $('#plan-description').value=t?.description||'';$('#plan-link-url').value=t?.linkUrl||'';
     $('#plan-link-label').value=t?.linkLabel||'';$('#plan-log').checked=t?.logOnComplete||false;
-    $('#plan-category').value=t?.category||'translation';$('#plan-category-field').hidden=!$('#plan-log').checked;
+    $('#plan-category').value=validCategory(t?.category)?t.category:'translation';$('#plan-category-field').hidden=!$('#plan-log').checked;
     $('#plan-linked-info').hidden=!t?.linkedEntryId;
     $('#delete-plan').hidden=!t;
     showDialog('#plan-dialog');
@@ -561,7 +616,7 @@
     const now=new Date().toISOString();
     const t={id:old?.id||makeId(),title:$('#plan-title').value.trim(),due:$('#plan-due').value,priority:$('#plan-priority').value,
       projectId:$('#plan-project').value,dueTime:$('#plan-time').value||'09:00',reminder:$('#plan-reminder').value,description:$('#plan-description').value.trim(),linkUrl:link||'',linkLabel:$('#plan-link-label').value.trim(),
-      logOnComplete:$('#plan-log').checked,category:$('#plan-category').value,done:old?.done||false,
+      logOnComplete:$('#plan-log').checked,category:validCategory($('#plan-category').value)?$('#plan-category').value:'other',done:old?.done||false,
       completedAt:old?.completedAt||'',linkedEntryId:old?.linkedEntryId||'',createdAt:old?.createdAt||now,updatedAt:now};
     if(!t.title||!t.due)return;
     if(old)Object.assign(old,t);else data.plans.push(t);
@@ -640,6 +695,9 @@
         if(btn.dataset.projectAdd==='note')openNote(null,selectedProjectId);
       }
       if(btn.dataset.editProject)openProject(btn.dataset.editProject);
+      if(btn.dataset.action==='new-category')openCategory();
+      if(btn.dataset.editCategory)openCategory(btn.dataset.editCategory);
+      if(btn.dataset.deleteCategory)deleteCategory(btn.dataset.deleteCategory);
       if(btn.dataset.editSaved)openSaved(btn.dataset.editSaved);
       if(btn.dataset.close!==undefined)btn.closest('dialog')?.close();
       if(btn.dataset.removeLink!==undefined)btn.closest('.link-row')?.remove();
@@ -662,6 +720,7 @@
     $('#task-form').addEventListener('submit',saveTask);
     $('#note-form').addEventListener('submit',saveNote);
     $('#project-form').addEventListener('submit',saveProject);
+    $('#category-form').addEventListener('submit',saveCategory);
     $('#saved-form').addEventListener('submit',saveSaved);
     $('#note-template').addEventListener('change',e=>{
       const next=TEMPLATES[e.target.value]||'',box=$('#note-body');
