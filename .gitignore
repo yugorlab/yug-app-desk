@@ -1,0 +1,11 @@
+node_modules/
+android/
+www/
+.gradle/
+*.log
+.DS_Store
+
+# Never commit signing material
+*.jks
+*.keystore
+.signing/
