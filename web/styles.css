@@ -236,3 +236,53 @@ body {background:var(--bg)}
     padding-bottom: calc(105px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+
+/* v0.5.4 - browse real project contents */
+.project-card{transition:border-color .16s,transform .16s}
+.project-card:hover{border-color:#45736b}
+.project-open{display:block;width:100%;text-align:left;background:none;border:0;padding:0;color:inherit}
+.project-open:hover .project-name,.project-open:focus-visible .project-name{color:#9be7d9}
+.project-open .project-icon{margin-bottom:22px}
+.project-open-hint{display:inline-flex;align-items:center;gap:6px;margin-top:11px;color:#8fdccd;font-size:11px;font-weight:650}
+.project-open-hint .ico{width:13px;height:13px}
+.project-detail-top{margin:0 0 18px}
+.project-back{background:transparent;border:0;padding:6px 0;color:#9adfd1;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700}
+.project-back:hover{color:#e0fff9}.project-back .ico{width:17px;height:17px}
+.project-detail-hero{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;padding:26px;background:linear-gradient(115deg,#102b2b,#10191c 75%);border-color:#31544f}
+.project-detail-identity{display:flex;align-items:center;gap:18px;min-width:0;flex:1}
+.project-detail-identity .project-icon{width:60px;height:60px;margin:0;flex:none;border-radius:17px}
+.project-detail-identity .project-icon .ico{width:30px;height:30px}
+.project-detail-identity h1{margin:5px 0 5px;font-size:clamp(25px,3vw,33px);overflow-wrap:anywhere}
+.project-detail-identity p{font-size:12px;margin:0}
+.project-detail-actions,.project-add-actions{display:flex;flex-wrap:wrap;gap:9px}
+.project-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:15px 0}
+.project-summary{background:#10191c;border:1px solid #2a3b3c;border-radius:14px;padding:18px;display:grid;gap:5px}
+.project-summary strong{color:#c4f5e9;font-size:27px;line-height:1.15;font-variant-numeric:tabular-nums}
+.project-summary span{color:#92aba4;font-size:11px}
+.project-contents{padding:24px}.project-contents-head{align-items:center;flex-wrap:wrap}
+.project-tabs{display:flex;gap:8px;overflow-x:auto;padding:0 0 15px;margin:0 0 5px;border-bottom:1px solid #2c3d3c;scrollbar-width:thin}
+.project-tab{flex:none;background:#142024;color:#a7c0b8;border:1px solid #2e4543;border-radius:10px;padding:9px 12px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:8px}
+.project-tab.active{background:#245247;border-color:#6abfb0;color:#e5fff7}
+.project-tab span{opacity:.75;font-variant-numeric:tabular-nums}
+.project-group-header{display:flex;align-items:center;gap:9px;margin:22px 0 5px}
+.project-group-header h3{font-size:14px;color:#e0f6ee}.project-group-header span{font-size:11px;color:#a1b6b0}
+.project-group-empty{color:#819c95;font-size:12px;padding:4px 0 17px;margin:0}
+.project-plan-list .plan-task{border-bottom:1px solid #263c39;padding:17px 0}
+.project-entry{display:flex;align-items:flex-start;gap:13px;padding:17px 0;border-bottom:1px solid #263c39}
+.project-entry:last-child{border-bottom:0}
+.project-entry-main{flex:1;min-width:0}.project-entry-main h3{font-size:14px;overflow-wrap:anywhere;color:#e7f7f1;margin:0 0 4px}
+.project-entry-preview{white-space:pre-line;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;line-clamp:4;overflow:hidden;color:#a2b6ae;font-size:12px;line-height:1.6;margin:9px 0 0}
+.project-entry .entry-edit{margin:0 0 0 auto}
+@media(max-width:760px){
+ .project-detail-hero{padding:19px}.project-detail-identity{align-items:flex-start;gap:13px}
+ .project-detail-identity .project-icon{width:49px;height:49px;border-radius:13px}
+ .project-detail-identity .project-icon .ico{width:24px;height:24px}
+ .project-detail-actions,.project-add-actions{width:100%}
+ .project-detail-actions .btn{flex:1 1 120px}.project-add-actions .btn{flex:1 1 95px;padding:10px 8px;font-size:11px}
+ .project-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .project-summary{padding:14px}.project-summary strong{font-size:24px}
+ .project-contents{padding:16px}.project-contents-head{gap:12px}
+ .project-tab{padding:9px 11px}.project-entry{gap:10px}
+ .project-entry .entry-symbol{width:33px;height:33px}
+}

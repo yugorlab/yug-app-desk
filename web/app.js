@@ -4,7 +4,7 @@
   const KEY = 'yugor-desk-data-v1';
   const DB_NAME = 'YugorDesk';
   const CATEGORIES = {translation:'Translation',help:'Assistance',other:'Other'};
-  const PAGE_NAMES = {home:'Overview',planner:'Planner',journal:'Journal',reports:'Reports',projects:'Projects',profile:'Profile & settings'};
+  const PAGE_NAMES = {home:'Overview',planner:'Planner',journal:'Journal',reports:'Reports',projects:'Projects','project-detail':'Project',profile:'Profile & settings'};
   const COLORS = ['mint','lavender','peach','sky'];
   const TEMPLATES = {
     free: '',
@@ -40,6 +40,7 @@
   let data=defaults(), db=null, storage='indexeddb', writeQueue=Promise.resolve(), toastTimeout=null;
   let journalType='task', currentPage='home', generatedMarkdown='', efficiencyPeriod='week';
   let selectedDay=localDate(), shownMonth=localDate().slice(0,7);
+  let selectedProjectId='', projectTab='all';
   const dbOpen = () => new Promise((resolve,reject) => {
     if (!('indexedDB' in window)) {reject(new Error('IndexedDB is unavailable'));return;}
     const request=indexedDB.open(DB_NAME,1);
@@ -139,16 +140,24 @@
   function renderAll() {
     renderProfile();
     fillProjectSelect('#journal-project',true);fillProjectSelect('#report-project',true);fillProjectSelect('#task-project');fillProjectSelect('#note-project');fillProjectSelect('#plan-project');fillProjectSelect('#plan-project-filter',true);
-    renderHome();renderJournal();renderReport();renderSaved();renderProjects();renderPlanner();
+    renderHome();renderJournal();renderReport();renderSaved();renderProjects();renderPlanner();renderProjectDetail();
   }
   function navigate(page) {
     if(page==='settings')page='profile'; // keep old v0.3 bookmarks working
+    if(page.startsWith('project/')) {
+      try {selectedProjectId=decodeURIComponent(page.slice('project/'.length));}catch {selectedProjectId='';}
+      page='project-detail';
+    }
+    if(page==='project-detail' && !data.projects.some(p=>p.id===selectedProjectId))page='projects';
     if(!PAGE_NAMES[page])page='home';currentPage=page;
     $$('.page').forEach(el=>el.classList.toggle('active',el.id===`page-${page}`));
-    $$('[data-page]').forEach(el=>{const active=el.dataset.page===page;el.classList.toggle('active',active);if(active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
-    $('#topbar-page').textContent=PAGE_NAMES[page];window.scrollTo(0,0);
-    if(location.hash!==`#${page}`)history.replaceState(null,'',`#${page}`);
+    $$('[data-page]').forEach(el=>{const active=el.dataset.page===(page==='project-detail'?'projects':page);el.classList.toggle('active',active);if(active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
+    const project=data.projects.find(p=>p.id===selectedProjectId);
+    $('#topbar-page').textContent=page==='project-detail'?(project?.name||'Project'):PAGE_NAMES[page];window.scrollTo(0,0);
+    const targetHash=page==='project-detail'?`#project/${encodeURIComponent(selectedProjectId)}`:`#${page}`;
+    if(location.hash!==targetHash)history.replaceState(null,'',targetHash);
     if(page==='reports')renderReport();
+    if(page==='project-detail')renderProjectDetail();
   }
   function renderHome() {
     const month=localDate().slice(0,7);
@@ -274,8 +283,52 @@
   function renderProjects() {
     $('#projects-grid').innerHTML=data.projects.length?data.projects.map(p=>{
       const count=data.entries.filter(e=>e.projectId===p.id).length;const planned=data.plans.filter(t=>t.projectId===p.id&&!t.done).length;
-      return `<article class="project-card"><div class="project-icon stat-icon ${h(p.color)}">${icon('folder')}</div><div class="project-name">${h(p.name)}</div><div class="project-details">${count} ${plural(count,'entry','entries','entries')} · ${planned} open planned</div><div class="project-footer"><span class="muted small">Local project</span><button class="quiet-link" data-edit-project="${h(p.id)}">Edit ${icon('pen')}</button></div></article>`;
+      return `<article class="project-card"><button type="button" class="project-open" data-open-project="${h(p.id)}" aria-label="Open ${h(p.name)} project"><div class="project-icon stat-icon ${h(p.color)}">${icon('folder')}</div><div class="project-name">${h(p.name)}</div><div class="project-details">${count} ${plural(count,'entry','entries','entries')} · ${planned} open planned</div><span class="project-open-hint">Open project ${icon('arrow')}</span></button><div class="project-footer"><span class="muted small">Local project</span><button type="button" class="quiet-link" data-edit-project="${h(p.id)}">Edit ${icon('pen')}</button></div></article>`;
     }).join(''):emptyHtml('No projects yet','Create a project to organize your tasks and notes.');
+  }
+  function openProjectDetail(id) {
+    if(!data.projects.some(p=>p.id===id))return;
+    selectedProjectId=id;projectTab='all';navigate('project-detail');
+  }
+  function renderProjectDetail() {
+    const p=data.projects.find(p=>p.id===selectedProjectId);
+    if(!p)return;
+    const plans=data.plans.filter(t=>t.projectId===p.id);
+    const work=data.entries.filter(e=>e.projectId===p.id&&e.kind==='task');
+    const notes=data.entries.filter(e=>e.projectId===p.id&&e.kind==='note');
+    const allCount=plans.length+work.length+notes.length;
+    $('#project-detail-heading').textContent=p.name;
+    $('#project-detail-icon').className=`project-icon stat-icon ${p.color}`;
+    $('#project-detail-subtitle').textContent='Your planned tasks, completed work, and notes, together.';
+    $('#project-stat-open').textContent=plans.filter(t=>!t.done).length;
+    $('#project-stat-done').textContent=plans.filter(t=>t.done).length;
+    $('#project-stat-work').textContent=work.length;
+    $('#project-stat-notes').textContent=notes.length;
+    for(const [id,n] of [['all',allCount],['plans',plans.length],['work',work.length],['notes',notes.length]])$('#project-count-'+id).textContent=n;
+    $$('.project-tab').forEach(b=>{const active=b.dataset.projectTab===projectTab;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));});
+    // A work-log entry linked to a planned task is also a real entry;
+    // the tabs intentionally show both in their respective categories.
+    const content=[];
+    if(projectTab==='all'||projectTab==='plans') {
+      const sorted=[...plans].sort((a,b)=>Number(a.done)-Number(b.done)||planSort(a,b));
+      if(projectTab==='all')content.push(`<div class="project-group-header"><h3>Planned tasks</h3><span>${sorted.length}</span></div>`);
+      if(sorted.length)content.push(`<div class="project-plan-list">${sorted.map(t=>drawPlan(t)).join('')}</div>`);
+      else if(projectTab==='plans')content.push(emptyHtml('No planned tasks yet','Create a task with a deadline to see it inside this project.'));
+      else content.push('<p class="project-group-empty">No planned tasks yet.</p>');
+    }
+    for(const kind of ['task','note']) {
+      const tab=kind==='task'?'work':'notes';if(projectTab!=='all'&&projectTab!==tab)continue;
+      const items=[...(kind==='task'?work:notes)].sort(byDate);
+      if(projectTab==='all')content.push(`<div class="project-group-header"><h3>${kind==='task'?'Completed work':'Notes'}</h3><span>${items.length}</span></div>`);
+      if(items.length)content.push(items.map(e=>{
+        const links=e.kind==='task'?(e.links||[]).map(l=>safeUrl(l.url)?`<a class="entry-link" href="${h(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${icon('link')}${h(l.label||l.url)}</a>`:'').join(''):'';
+        const preview=e.kind==='note'?e.body:e.description;
+        return `<article class="project-entry"><div class="entry-symbol ${e.kind==='note'?'note':''}">${icon(e.kind==='task'?'check':'pen')}</div><div class="project-entry-main"><h3>${h(e.title)}</h3><div class="entry-meta"><span>${h(prettyDate(e.date))}</span>${e.kind==='task'?`<span class="meta-pill">${h(CATEGORIES[e.category]||'Other')}</span>`:''}</div>${preview?`<p class="project-entry-preview">${h(preview)}</p>`:''}${links?`<div class="entry-links">${links}</div>`:''}</div><button type="button" class="entry-edit" data-edit-${e.kind}="${h(e.id)}" aria-label="Edit ${e.kind==='task'?'completed work':'note'}: ${h(e.title)}">${icon('pen')}</button></article>`;
+      }).join(''));
+      else if(projectTab===tab)content.push(emptyHtml(kind==='task'?'No completed work yet':'No notes yet',kind==='task'?'Log a finished task to keep your project history.':'Create a note or choose a template.'));
+      else content.push(`<p class="project-group-empty">No ${kind==='task'?'completed work':'notes'} yet.</p>`);
+    }
+    $('#project-content-list').innerHTML=content.join('');
   }
   function plural(n,a,b,c){const q=Math.abs(n)%100,r=q%10;return (q>10&&q<20)?c:r===1?a:(r>=2&&r<=4)?b:c;}
   function readReportData() {
@@ -337,11 +390,11 @@
     $('#task-links').append(row);
   }
   function showDialog(id){$(id).showModal();}
-  function openTask(id=null) {
+  function openTask(id=null,projectId=null) {
     $('#task-form').reset();$('#task-links').innerHTML='';const e=data.entries.find(e=>e.id===id&&e.kind==='task');
     $('#task-modal-title').textContent=e?'Edit completed task':'New completed task';$('#task-id').value=e?.id||'';
     $('#task-title').value=e?.title||'';$('#task-date').value=e?.date||localDate();$('#task-category').value=e?.category||'translation';
-    $('#task-project').value=e?.projectId??'kyodo';$('#task-description').value=e?.description||'';$('#delete-task').hidden=!e;
+    $('#task-project').value=e?.projectId??projectId??'kyodo';$('#task-description').value=e?.description||'';$('#delete-task').hidden=!e;
     (e?.links||[]).forEach(l=>addLinkRow(l.label,l.url));showDialog('#task-dialog');
   }
   function saveTask(event) {
@@ -356,10 +409,10 @@
     if(!e.title)return;if(old)Object.assign(old,e);else data.entries.push(e);
     $('#task-dialog').close();persist(old?'Task updated':'Work added to journal');
   }
-  function openNote(id=null) {
+  function openNote(id=null,projectId=null) {
     $('#note-form').reset();const e=data.entries.find(e=>e.id===id&&e.kind==='note');
     $('#note-modal-title').textContent=e?'Edit note':'New note';$('#note-id').value=e?.id||'';$('#note-title').value=e?.title||'';
-    $('#note-date').value=e?.date||localDate();$('#note-project').value=e?.projectId||'';$('#note-template').value=e?.template||'free';
+    $('#note-date').value=e?.date||localDate();$('#note-project').value=e?.projectId||projectId||'';$('#note-template').value=e?.template||'free';
     $('#note-body').value=e?.body||'';$('#delete-note').hidden=!e;showDialog('#note-dialog');
   }
   function saveNote(event) {
@@ -377,7 +430,7 @@
     event.preventDefault();const id=$('#project-id').value,p=data.projects.find(p=>p.id===id);
     if(p){p.name=$('#project-name').value.trim();p.color=$('#project-color').value;}
     else data.projects.push({id:makeId(),name:$('#project-name').value.trim(),color:$('#project-color').value});
-    $('#project-dialog').close();persist('Project saved');
+    $('#project-dialog').close();persist('Project saved');if(currentPage==='project-detail')navigate('project-detail');
   }
   function openSaved(id) {
     const r=data.reports.find(r=>r.id===id);if(!r)return;
@@ -450,12 +503,12 @@
     shownMonth=localDate(next).slice(0,7);
     selectedDay=shownMonth+'-01';renderPlanner();
   }
-  function openPlan(id=null,day=null) {
+  function openPlan(id=null,day=null,projectId=null) {
     $('#plan-form').reset();const t=data.plans.find(x=>x.id===id);
     $('#plan-modal-title').textContent=t?'Edit planned task':'New planned task';
     $('#plan-id').value=t?.id||'';$('#plan-title').value=t?.title||'';
     $('#plan-due').value=t?.due||day||selectedDay||localDate();$('#plan-time').value=t?.dueTime||'09:00';$('#plan-reminder').value=t?.reminder||'none';
-    $('#plan-priority').value=t?.priority||'normal';$('#plan-project').value=t?.projectId||'';
+    $('#plan-priority').value=t?.priority||'normal';$('#plan-project').value=t?.projectId||projectId||'';
     $('#plan-description').value=t?.description||'';$('#plan-link-url').value=t?.linkUrl||'';
     $('#plan-link-label').value=t?.linkLabel||'';$('#plan-log').checked=t?.logOnComplete||false;
     $('#plan-category').value=t?.category||'translation';$('#plan-category-field').hidden=!$('#plan-log').checked;
@@ -516,6 +569,15 @@
       if(btn.dataset.tab){journalType=btn.dataset.tab;renderJournal();}
       if(btn.dataset.editTask)openTask(btn.dataset.editTask);
       if(btn.dataset.editNote)openNote(btn.dataset.editNote);
+      if(btn.dataset.openProject)openProjectDetail(btn.dataset.openProject);
+      if(btn.dataset.projectTab){projectTab=btn.dataset.projectTab;renderProjectDetail();}
+      if(btn.dataset.projectEdit!==undefined && selectedProjectId)openProject(selectedProjectId);
+      if(btn.dataset.projectReport!==undefined && selectedProjectId){navigate('reports');$('#report-project').value=selectedProjectId;renderReport();}
+      if(btn.dataset.projectAdd && selectedProjectId){
+        if(btn.dataset.projectAdd==='plan')openPlan(null,localDate(),selectedProjectId);
+        if(btn.dataset.projectAdd==='work')openTask(null,selectedProjectId);
+        if(btn.dataset.projectAdd==='note')openNote(null,selectedProjectId);
+      }
       if(btn.dataset.editProject)openProject(btn.dataset.editProject);
       if(btn.dataset.editSaved)openSaved(btn.dataset.editSaved);
       if(btn.dataset.close!==undefined)btn.closest('dialog')?.close();
@@ -556,7 +618,7 @@
     $('#delete-project').addEventListener('click',()=>{
       const id=$('#project-id').value;if(!confirm('Delete this project? Its entries will stay in the journal without a project.'))return;
       data.projects=data.projects.filter(p=>p.id!==id);data.entries.forEach(e=>{if(e.projectId===id)e.projectId='';});data.plans.forEach(t=>{if(t.projectId===id)t.projectId='';});
-      $('#project-dialog').close();persist('Project deleted; entries kept');
+      $('#project-dialog').close();persist('Project deleted; entries kept');if(currentPage==='project-detail'&&selectedProjectId===id)navigate('projects');
     });
     $('#delete-saved').addEventListener('click',()=>{
       if(!confirm('Delete this saved report? Your journal entries will remain.'))return;

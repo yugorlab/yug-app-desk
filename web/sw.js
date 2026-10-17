@@ -1,4 +1,4 @@
-const CACHE = 'yugor-desk-v05';
+const CACHE = 'yugor-desk-v054';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './native-bridge.js', './icon.svg', './manifest.webmanifest'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
