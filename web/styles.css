@@ -286,3 +286,18 @@ body {background:var(--bg)}
  .project-tab{padding:9px 11px}.project-entry{gap:10px}
  .project-entry .entry-symbol{width:33px;height:33px}
 }
+
+/* v0.5.5 — offline Markdown display and inline authoring tools */
+.md-editor-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 10px;padding:7px;border:1px solid #314746;border-radius:12px;background:#111d20}
+.md-tool,.md-toggle{border:1px solid #35504e;border-radius:8px;min-height:32px;min-width:35px;padding:5px 10px;background:#203136;color:#c2e8dc;display:inline-flex;align-items:center;justify-content:center;font-size:12px;cursor:pointer}
+.md-tool:hover,.md-toggle:hover{background:#2c4546}.md-toggle{margin-left:auto;border-color:#71b8ac}.md-toggle[aria-pressed="true"]{background:#28514a;color:#ddfff5}
+.md-preview{background:#101b1e;border:1px dashed #41635d;border-radius:11px;padding:15px;margin-bottom:12px;max-height:320px;overflow-y:auto}.md-preview[hidden]{display:none}
+.md-content{overflow-wrap:anywhere;white-space:normal;line-height:1.65;min-width:0}
+.md-content :is(p,h1,h2,h3,h4,h5,h6,ul,ol,blockquote,pre){margin:0 0 .65em}
+.md-content :last-child{margin-bottom:0}
+.md-content h1{font-size:1.45em;font-weight:750;color:#e9fcf6}.md-content h2{font-size:1.28em;font-weight:700;color:#e9fcf6}.md-content h3{font-size:1.13em;font-weight:700;color:#e6f8f2}.md-content h4,.md-content h5,.md-content h6{font-size:1.03em;font-weight:700}
+.md-content ul,.md-content ol{padding-left:1.45em}.md-content li{padding:1px 0}.md-content strong{color:#e3f9f0}.md-content a{color:#87e8d5;text-decoration:underline;text-underline-offset:2px}.md-content a:hover{color:#bcffeb}
+.md-content :not(pre)>code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;color:#d3b4ed;background:#273036;padding:1px 5px;border-radius:5px;font-size:.91em}
+.md-content pre{background:#080f14;border:1px solid #2e4344;border-radius:9px;padding:11px 13px;overflow:auto;white-space:pre;line-height:1.5}.md-content pre code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.87em;color:#b9e4d9}
+.md-content blockquote{border-left:3px solid #86dcca;background:#1830294b;padding:7px 11px;color:#c4dbd2}.md-content hr{border:0;border-top:1px solid #36514e;margin:10px 0}.md-placeholder{color:#899e97;font-style:italic}
+.entry-desc.md-content,.project-entry-preview.md-content,.plan-description.md-content{font-size:inherit}.entry-desc.md-content p,.project-entry-preview.md-content p,.plan-description.md-content p{margin-bottom:.35em}

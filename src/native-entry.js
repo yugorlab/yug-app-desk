@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
+import { App } from '@capacitor/app';
 
 const isAvailable=Capacitor.isNativePlatform() && Capacitor.getPlatform()==='android';
 const TASK_CHANNEL='yugor_task_reminders';
@@ -57,3 +58,11 @@ async function test(){
 }
 window.YugorNativeReminders={isAvailable,enable,sync,clear,test};
 window.dispatchEvent(new Event('yugor-native-ready'));
+
+// Android Back should navigate within Yugor Desk instead of closing immediately.
+if (isAvailable) {
+  App.addListener('backButton', async () => {
+    const shouldExit=window.YugorHandleBack?.() === true;
+    if (shouldExit) await App.exitApp();
+  }).catch(err=>console.warn('Yugor Desk back handler unavailable',err));
+}

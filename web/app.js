@@ -12,6 +12,7 @@
     project: '## What changed\n- \n\n## Tested\n- \n\n## Known issues\n\n\n## Next steps\n',
     research: '## Topic and goal\n\n\n## Observations\n- \n\n## Sources\n- \n\n## Conclusions\n'
   };
+  const md = value => window.YugorMarkdown?.render(value) || `<p>${h(value)}</p>`;
   const $ = selector => document.querySelector(selector);
   const $$ = selector => [...document.querySelectorAll(selector)];
   const icon = name => `<svg class="ico" aria-hidden="true"><use href="#i-${name}"/></svg>`;
@@ -41,6 +42,7 @@
   let journalType='task', currentPage='home', generatedMarkdown='', efficiencyPeriod='week';
   let selectedDay=localDate(), shownMonth=localDate().slice(0,7);
   let selectedProjectId='', projectTab='all';
+  let lastBackAttempt=0;
   const dbOpen = () => new Promise((resolve,reject) => {
     if (!('indexedDB' in window)) {reject(new Error('IndexedDB is unavailable'));return;}
     const request=indexedDB.open(DB_NAME,1);
@@ -142,23 +144,42 @@
     fillProjectSelect('#journal-project',true);fillProjectSelect('#report-project',true);fillProjectSelect('#task-project');fillProjectSelect('#note-project');fillProjectSelect('#plan-project');fillProjectSelect('#plan-project-filter',true);
     renderHome();renderJournal();renderReport();renderSaved();renderProjects();renderPlanner();renderProjectDetail();
   }
-  function navigate(page) {
-    if(page==='settings')page='profile'; // keep old v0.3 bookmarks working
+  function navigate(page, {fromHistory=false, replace=false}={}) {
+    if(page==='settings')page='profile';
     if(page.startsWith('project/')) {
       try {selectedProjectId=decodeURIComponent(page.slice('project/'.length));}catch {selectedProjectId='';}
       page='project-detail';
     }
     if(page==='project-detail' && !data.projects.some(p=>p.id===selectedProjectId))page='projects';
-    if(!PAGE_NAMES[page])page='home';currentPage=page;
+    if(!PAGE_NAMES[page])page='home';
+    const before=currentPage;
+    currentPage=page;
     $$('.page').forEach(el=>el.classList.toggle('active',el.id===`page-${page}`));
     $$('[data-page]').forEach(el=>{const active=el.dataset.page===(page==='project-detail'?'projects':page);el.classList.toggle('active',active);if(active)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
     const project=data.projects.find(p=>p.id===selectedProjectId);
-    $('#topbar-page').textContent=page==='project-detail'?(project?.name||'Project'):PAGE_NAMES[page];window.scrollTo(0,0);
+    $('#topbar-page').textContent=page==='project-detail'?(project?.name||'Project'):PAGE_NAMES[page];
+    window.scrollTo(0,0);
     const targetHash=page==='project-detail'?`#project/${encodeURIComponent(selectedProjectId)}`:`#${page}`;
-    if(location.hash!==targetHash)history.replaceState(null,'',targetHash);
+    if(location.hash!==targetHash){
+      if(fromHistory||replace)history.replaceState({yugor:true},'',targetHash);
+      else history.pushState({yugor:true},'',targetHash);
+    }
     if(page==='reports')renderReport();
     if(page==='project-detail')renderProjectDetail();
+    if(before!==page)lastBackAttempt=0;
   }
+  function handleBackNavigation() {
+    const dialogs=$$('dialog[open]');
+    if(dialogs.length){dialogs[dialogs.length-1].close();return false;}
+    if(currentPage==='project-detail'){navigate('projects');return false;}
+    if(currentPage!=='home'){navigate('home');return false;}
+    const now=Date.now();
+    if(now-lastBackAttempt<2300)return true;
+    lastBackAttempt=now;toast('Press Back again to exit Yugor Desk');return false;
+  }
+  // Called by the Android @capacitor/app backButton listener. Returns true only
+  // on a second Back press from Overview; native code then exits explicitly.
+  window.YugorHandleBack=handleBackNavigation;
   function renderHome() {
     const month=localDate().slice(0,7);
     $('#home-month').textContent=new Intl.DateTimeFormat('en-US',{month:'long',year:'numeric'}).format(new Date(month+'-01T12:00:00'));
@@ -277,7 +298,7 @@
     const list=data.entries.filter(e=>e.kind===journalType && (project==='all'||e.projectId===project) && (journalType==='note'||cat==='all'||e.category===cat) && (!search||[e.title,e.description,e.body,projectName(e.projectId),...(e.links||[]).flatMap(l=>[l.label,l.url])].join(' ').toLocaleLowerCase('en-US').includes(search))).sort(byDate);
     $('#journal-entries').innerHTML=list.length?list.map(e=>{
       const links=e.kind==='task'?(e.links||[]).map(l=>{const url=safeUrl(l.url);return url?`<a class="entry-link" href="${h(url)}" target="_blank" rel="noopener noreferrer" title="${h(url)}">${icon('link')}${h(l.label||new URL(url).hostname)}</a>`:'';}).join(''):'';
-      return `<article class="entry-card"><span class="entry-symbol ${e.kind==='note'?'note':''}">${icon(e.kind==='task'?'check':'pen')}</span><div class="entry-body"><h3 class="entry-title">${h(e.title)}</h3><div class="entry-meta"><span>${h(prettyDate(e.date))}</span><span class="meta-pill">${h(projectName(e.projectId))}</span>${e.kind==='task'?`<span class="meta-pill">${h(CATEGORIES[e.category])}</span>`:''}</div>${e.kind==='note'?(e.body?`<p class="entry-desc">${h(e.body)}</p>`:''):(e.description?`<p class="entry-desc">${h(e.description)}</p>`:'')}${links?`<div class="entry-links">${links}</div>`:''}</div><button class="entry-edit" data-edit-${e.kind}="${h(e.id)}" aria-label="Edit entry ${h(e.title)}">${icon('pen')}</button></article>`;
+      return `<article class="entry-card"><span class="entry-symbol ${e.kind==='note'?'note':''}">${icon(e.kind==='task'?'check':'pen')}</span><div class="entry-body"><h3 class="entry-title">${h(e.title)}</h3><div class="entry-meta"><span>${h(prettyDate(e.date))}</span><span class="meta-pill">${h(projectName(e.projectId))}</span>${e.kind==='task'?`<span class="meta-pill">${h(CATEGORIES[e.category])}</span>`:''}</div>${e.kind==='note'?(e.body?`<div class="entry-desc md-content">${md(e.body)}</div>`:''):(e.description?`<div class="entry-desc md-content">${md(e.description)}</div>`:'')}${links?`<div class="entry-links">${links}</div>`:''}</div><button class="entry-edit" data-edit-${e.kind}="${h(e.id)}" aria-label="Edit entry ${h(e.title)}">${icon('pen')}</button></article>`;
     }).join(''):emptyHtml('No entries found',search||project!=='all'||cat!=='all'?'Try changing the filters or search terms.':(journalType==='task'?'Log a completed task, with its date, project, and links.':'Start a blank note or choose a template.'),search?null:journalType==='task'?'new-task':'new-note');
   }
   function renderProjects() {
@@ -323,7 +344,7 @@
       if(items.length)content.push(items.map(e=>{
         const links=e.kind==='task'?(e.links||[]).map(l=>safeUrl(l.url)?`<a class="entry-link" href="${h(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${icon('link')}${h(l.label||l.url)}</a>`:'').join(''):'';
         const preview=e.kind==='note'?e.body:e.description;
-        return `<article class="project-entry"><div class="entry-symbol ${e.kind==='note'?'note':''}">${icon(e.kind==='task'?'check':'pen')}</div><div class="project-entry-main"><h3>${h(e.title)}</h3><div class="entry-meta"><span>${h(prettyDate(e.date))}</span>${e.kind==='task'?`<span class="meta-pill">${h(CATEGORIES[e.category]||'Other')}</span>`:''}</div>${preview?`<p class="project-entry-preview">${h(preview)}</p>`:''}${links?`<div class="entry-links">${links}</div>`:''}</div><button type="button" class="entry-edit" data-edit-${e.kind}="${h(e.id)}" aria-label="Edit ${e.kind==='task'?'completed work':'note'}: ${h(e.title)}">${icon('pen')}</button></article>`;
+        return `<article class="project-entry"><div class="entry-symbol ${e.kind==='note'?'note':''}">${icon(e.kind==='task'?'check':'pen')}</div><div class="project-entry-main"><h3>${h(e.title)}</h3><div class="entry-meta"><span>${h(prettyDate(e.date))}</span>${e.kind==='task'?`<span class="meta-pill">${h(CATEGORIES[e.category]||'Other')}</span>`:''}</div>${preview?`<div class="project-entry-preview md-content">${md(preview)}</div>`:''}${links?`<div class="entry-links">${links}</div>`:''}</div><button type="button" class="entry-edit" data-edit-${e.kind}="${h(e.id)}" aria-label="Edit ${e.kind==='task'?'completed work':'note'}: ${h(e.title)}">${icon('pen')}</button></article>`;
       }).join(''));
       else if(projectTab===tab)content.push(emptyHtml(kind==='task'?'No completed work yet':'No notes yet',kind==='task'?'Log a finished task to keep your project history.':'Create a note or choose a template.'));
       else content.push(`<p class="project-group-empty">No ${kind==='task'?'completed work':'notes'} yet.</p>`);
@@ -359,13 +380,13 @@
   function reportHtml(r) {
     if(!r.valid)return '<p class="doc-empty">Choose valid dates: the start cannot be later than the end.</p>';
     let html=`<div class="doc-label">WORK REPORT</div><h3>Activity report</h3><div class="doc-meta"><div><b>Name:</b> ${h(data.profile.name)}</div><div><b>Role:</b> ${h(data.profile.role)}</div><div><b>Reporting period:</b> ${h(prettyDate(r.from))} — ${h(prettyDate(r.to))}</div>${r.project!=='all'?`<div><b>Project:</b> ${h(projectName(r.project))}</div>`:''}</div>`;
-    if(r.intro)html+=`<section class="doc-section"><p>${h(r.intro)}</p></section>`;
+    if(r.intro)html+=`<section class="doc-section"><div class="md-content">${md(r.intro)}</div></section>`;
     html+='<section class="doc-section"><h4>Completed tasks</h4></section>';
     for(const [key,label] of Object.entries(CATEGORIES)) {
       const entries=r.entries.filter(e=>e.category===key);if(!entries.length)continue;
       html+=`<section class="doc-section"><h4>${h(label)}</h4><ul>`;
       for(const entry of entries) {
-        html+=`<li><b>${h(entry.title)}</b> <span style="color:#a1b8b0">(${h(prettyDate(entry.date))})</span>${entry.description?`<div style="white-space:pre-line">${h(entry.description)}</div>`:''}`;
+        html+=`<li><b>${h(entry.title)}</b> <span style="color:#a1b8b0">(${h(prettyDate(entry.date))})</span>${entry.description?`<div class="md-content">${md(entry.description)}</div>`:''}`;
         const links=(entry.links||[]).filter(l=>safeUrl(l.url));
         if(links.length)html+=`<div>${links.map(l=>`<a href="${h(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${h(l.label||l.url)}</a>`).join(' · ')}</div>`;
         html+='</li>';
@@ -373,7 +394,7 @@
       html+='</ul></section>';
     }
     if(!r.entries.length)html+='<p class="doc-empty">No completed tasks in this period. Add them to your journal and they will appear here automatically.</p>';
-    if(r.outro)html+=`<section class="doc-section"><h4>Summary and next steps</h4><p>${h(r.outro)}</p></section>`;
+    if(r.outro)html+=`<section class="doc-section"><h4>Summary and next steps</h4><div class="md-content">${md(r.outro)}</div></section>`;
     return html;
   }
   function renderReport() {
@@ -389,7 +410,7 @@
     row.innerHTML=`<input class="link-label" aria-label="Link label" placeholder="Label (e.g. circle)" value="${h(label)}" maxlength="300"><input class="link-url" aria-label="Link URL" placeholder="https://..." value="${h(url)}" maxlength="2000"><button type="button" class="icon-button" data-remove-link aria-label="Remove link">${icon('close')}</button>`;
     $('#task-links').append(row);
   }
-  function showDialog(id){$(id).showModal();}
+  function showDialog(id){$(id).showModal();const area=$(id)?.querySelector('textarea[data-markdown-editor]');if(area)refreshMarkdownPreview(area);}
   function openTask(id=null,projectId=null) {
     $('#task-form').reset();$('#task-links').innerHTML='';const e=data.entries.find(e=>e.id===id&&e.kind==='task');
     $('#task-modal-title').textContent=e?'Edit completed task':'New completed task';$('#task-id').value=e?.id||'';
@@ -419,7 +440,7 @@
     event.preventDefault();const id=$('#note-id').value,old=data.entries.find(e=>e.id===id);
     const e={id:old?.id||makeId(),kind:'note',title:$('#note-title').value.trim(),body:$('#note-body').value,description:'',date:$('#note-date').value,category:'other',projectId:$('#note-project').value,template:$('#note-template').value,links:[],createdAt:old?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString()};
     if(!e.title)return;if(old)Object.assign(old,e);else data.entries.push(e);
-    $('#note-dialog').close();persist(old?'Note updated':'Note saved');
+    $('#note-dialog').close();journalType='note';persist(old?'Note updated':'Note saved');
   }
   function openProject(id=null) {
     $('#project-form').reset();const p=data.projects.find(p=>p.id===id);
@@ -460,7 +481,7 @@
     const link=safeUrl(t.linkUrl);
     return `<article class="plan-task ${t.done?'is-done':''}">
       <button class="plan-check ${t.done?'checked':''}" data-plan-toggle="${h(t.id)}" aria-label="${t.done?'Mark as not done':'Mark as done'}: ${h(t.title)}" title="${t.done?'Mark as open':'Complete task'}">${t.done?icon('check'):''}</button>
-      <div class="plan-task-main"><div class="plan-task-title">${h(t.title)}</div><div class="plan-task-meta"><span>${h(prettyDate(t.due,{day:'numeric',month:'short',year:'numeric'}))}</span><span class="mini-divider">·</span><span>${h(projectName(t.projectId))}</span><span class="task-state ${overdue?'is-overdue':t.done?'is-complete':t.priority==='high'?'is-important':''}">${h(state)}</span></div>${t.reminder!=='none'?`<span class="plan-reminder-tag">Reminder · ${h(t.dueTime||'09:00')}</span>`:''}${!compact&&t.description?`<p class="plan-description">${h(t.description)}</p>`:''}${!compact&&link?`<a class="entry-link" href="${h(link)}" target="_blank" rel="noopener noreferrer">${icon('link')}${h(t.linkLabel||'Reference')}</a>`:''}${!compact&&t.linkedEntryId?`<span class="log-linked">${icon('check')} Recorded in journal</span>`:''}</div>
+      <div class="plan-task-main"><div class="plan-task-title">${h(t.title)}</div><div class="plan-task-meta"><span>${h(prettyDate(t.due,{day:'numeric',month:'short',year:'numeric'}))}</span><span class="mini-divider">·</span><span>${h(projectName(t.projectId))}</span><span class="task-state ${overdue?'is-overdue':t.done?'is-complete':t.priority==='high'?'is-important':''}">${h(state)}</span></div>${t.reminder!=='none'?`<span class="plan-reminder-tag">Reminder · ${h(t.dueTime||'09:00')}</span>`:''}${!compact&&t.description?`<div class="plan-description md-content">${md(t.description)}</div>`:''}${!compact&&link?`<a class="entry-link" href="${h(link)}" target="_blank" rel="noopener noreferrer">${icon('link')}${h(t.linkLabel||'Reference')}</a>`:''}${!compact&&t.linkedEntryId?`<span class="log-linked">${icon('check')} Recorded in journal</span>`:''}</div>
       <button class="entry-edit" data-edit-plan="${h(t.id)}" aria-label="Edit planned task: ${h(t.title)}">${icon('pen')}</button>
     </article>`;
   }
@@ -549,9 +570,49 @@
     persist(logged?'Task saved and recorded in journal':'Planned task saved');
   }
 
+  const MD_TOOLS=[['bold','Bold','**','**'],['italic','Italic','*','*'],['heading','Heading','## ',''],['list','List','- ',''],['quote','Quote','> ',''],['code','Inline code','`','`'],['link','Link','[','](https://example.com)']];
+  function refreshMarkdownPreview(area) {
+    if(!area)return;
+    const box=document.getElementById('md-preview-'+area.id);
+    if(box && !box.hidden)box.innerHTML=md(area.value);
+  }
+  function setupMarkdownEditors(){
+    for(const id of ['note-body','task-description','plan-description','saved-body']){
+      const area=document.getElementById(id);if(!area)continue;
+      area.dataset.markdownEditor='true';
+      const wrapper=document.createElement('div');wrapper.className='md-editor-tools';wrapper.setAttribute('role','toolbar');wrapper.setAttribute('aria-label','Markdown formatting');
+      wrapper.innerHTML=MD_TOOLS.map(([key,label])=>`<button type="button" class="md-tool" data-md-action="${key}" data-md-target="${id}" title="${label}" aria-label="${label}">${key==='bold'?'<b>B</b>':key==='italic'?'<i>I</i>':key==='heading'?'H2':key==='list'?'☷':key==='quote'?'❞':key==='code'?'&lt;/&gt;':'🔗'}</button>`).join('')+`<button type="button" class="md-toggle" data-md-preview="${id}" aria-pressed="false">Preview</button>`;
+      const preview=document.createElement('div');preview.className='md-preview md-content';preview.id='md-preview-'+id;preview.hidden=true;
+      const label=area.closest('label');label.insertAdjacentElement('afterend',wrapper);wrapper.insertAdjacentElement('afterend',preview);
+      area.addEventListener('input',()=>refreshMarkdownPreview(area));
+    }
+  }
+  function insertMarkdown(id,key){
+    const area=document.getElementById(id);if(!area)return;
+    const tool=MD_TOOLS.find(x=>x[0]===key);if(!tool)return;
+    const [, ,before,after]=tool;
+    const a=area.selectionStart,b=area.selectionEnd;
+    const selected=area.value.slice(a,b)||({'bold':'bold text','italic':'italic text','heading':'Heading','list':'List item','quote':'Quote','code':'code','link':'link text'}[key]||'text');
+    const insertion=before+selected+after;
+    area.setRangeText(insertion,a,b,'select');
+    area.focus();
+    area.setSelectionRange(a+before.length,a+before.length+selected.length);
+    area.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  function toggleMarkdownPreview(id,button){
+    const preview=document.getElementById('md-preview-'+id);
+    const area=document.getElementById(id);
+    if(!preview||!area)return;
+    preview.hidden=!preview.hidden;
+    button.setAttribute('aria-pressed',String(!preview.hidden));
+    button.textContent=preview.hidden?'Preview':'Hide preview';
+    refreshMarkdownPreview(area);
+  }
   function bindEvents() {
     document.addEventListener('click',event=>{
       const btn=event.target.closest('button');if(!btn)return;
+      if(btn.dataset.mdAction){insertMarkdown(btn.dataset.mdTarget,btn.dataset.mdAction);return;}
+      if(btn.dataset.mdPreview){toggleMarkdownPreview(btn.dataset.mdPreview,btn);return;}
       if(btn.dataset.page)navigate(btn.dataset.page);
       if(btn.dataset.go)navigate(btn.dataset.go);
       if(btn.dataset.action==='new-task')openTask();
@@ -605,7 +666,7 @@
     $('#note-template').addEventListener('change',e=>{
       const next=TEMPLATES[e.target.value]||'',box=$('#note-body');
       if(box.value.trim()&&!confirm('Replace the current text with the selected template?')){e.target.value='free';return;}
-      box.value=next;
+      box.value=next;refreshMarkdownPreview(box);
     });
     $('#delete-task').addEventListener('click',()=>{
       const id=$('#task-id').value;if(!confirm('Delete this completed task from your journal?'))return;
@@ -643,15 +704,16 @@
         data=imported;await save();renderAll();updateReminderStatus();syncReminders();$('#profile-name').value=data.profile.name;$('#profile-role').value=data.profile.role;toast('Backup restored');
       }catch(err){toast('Could not import backup: '+err.message);}finally{e.target.value='';}
     });
-    window.addEventListener('hashchange',()=>navigate(location.hash.slice(1)));
+    window.addEventListener('hashchange',()=>navigate(location.hash.slice(1),{fromHistory:true}));
+    window.addEventListener('popstate',()=>navigate(location.hash.slice(1),{fromHistory:true}));
     document.addEventListener('visibilitychange',()=>{if(!document.hidden){updateReminderStatus();syncReminders();}});
   }
   async function init(){
-    await load();bindEvents();
+    await load();setupMarkdownEditors();bindEvents();
     const now=new Date();$('#current-date').textContent=new Intl.DateTimeFormat('en-US',{day:'numeric',month:'long'}).format(now);
     $('#report-from').value=localDate(new Date(now.getFullYear(),now.getMonth(),1));$('#report-to').value=localDate();
     $('#profile-name').value=data.profile.name;$('#profile-role').value=data.profile.role;
-    renderAll();navigate(location.hash.slice(1)||'home');updateReminderStatus();syncReminders();
+    renderAll();navigate(location.hash.slice(1)||'home',{replace:true});updateReminderStatus();syncReminders();
     window.addEventListener('yugor-native-ready',()=>{updateReminderStatus();syncReminders();});
     if('serviceWorker' in navigator&&['https:','http:'].includes(location.protocol))navigator.serviceWorker.register('./sw.js').catch(()=>{});
   }
